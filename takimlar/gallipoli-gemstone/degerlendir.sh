@@ -1,27 +1,20 @@
 #!/usr/bin/env bash
-# Değerlendirme betiği. olcum/calistir.py bu dosyayı takım klasöründe çalıştırır
-# (ayrıntılar: olcum/README.md). Betik internet bağlantısı olmadan çalışır; gereken her şey
-# kurulum aşamasında (requirements.txt, apt.txt, model/indir.txt, kurulum.sh) hazırlanmış olmalıdır.
+# Değerlendirme betiği. olcum/calistir.py bu dosyayı takım klasöründe, internetsiz ve takımın
+# venv'i etkinken çalıştırır (ayrıntılar: olcum/README.md).
 #
-# Tanımlı ortam değişkenleri:
-#   TAKIM_DIZINI   takım klasörünün çalışma kopyası (betik bu klasörde başlar)
-#   TEST_SETI      test-seti/ klasörünün yolu
-#   CIKTI_DIZINI   sonuçların yazılacağı klasör
+# Ortam değişkenleri:
+#   TAKIM_DIZINI   takım klasörü (verilmezse bu betiğin klasörü)
+#   TEST_SETI      test-seti/ klasörü (verilmezse $TAKIM_DIZINI/test-seti)
+#   CIKTI_DIZINI   sonuc.json ve örnek görsellerin yazılacağı klasör (zorunlu)
 #
-# Betik, modeli TEST_SETI'ndeki veriyle çalıştırıp CIKTI_DIZINI/sonuc.json dosyasını yazmalıdır:
-#   {
-#     "metrik_adi": "mAP@0.5",                 zorunlu
-#     "metrik_degeri": 0.71,                   zorunlu, sayı
-#     "fps": 24.3,                             isteğe bağlı
-#     "gecikme_ort_ms": 41.2,                  isteğe bağlı
-#     "gecikme_p95_ms": 55.0,                  isteğe bağlı
-#     "ornek_sayisi": 500,                     isteğe bağlı
-#     "ek_metrikler": {"precision": 0.80}      isteğe bağlı
-#   }
+# Bilgisayarda elle (TIDL olmadan, CPU ile) çalıştırma örneği:
+#   CIKTI_DIZINI=/tmp/gg-cikti bash degerlendir.sh
 set -euo pipefail
 
-# Örnek:
-# python3 src/degerlendir.py --test-seti "$TEST_SETI" --sonuc "$CIKTI_DIZINI/sonuc.json"
+TAKIM_DIZINI="${TAKIM_DIZINI:-$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)}"
+TEST_SETI="${TEST_SETI:-$TAKIM_DIZINI/test-seti}"
+: "${CIKTI_DIZINI:?CIKTI_DIZINI tanımlı olmalı}"
 
-echo "degerlendir.sh henüz doldurulmadı" >&2
-exit 1
+cd "$TAKIM_DIZINI"
+mkdir -p "$CIKTI_DIZINI"
+python3 -m src.degerlendir --test-seti "$TEST_SETI" --cikti "$CIKTI_DIZINI"
