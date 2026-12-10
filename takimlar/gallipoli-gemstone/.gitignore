@@ -1,0 +1,10 @@
+__pycache__/
+.pytest_cache/
+.venv/
+# Yerel deneme çıktıları
+cikti/
+kayitlar/
+# Sahte model dosyaları training/sahte_model.py ile üretilir; gerçek model model/indir.txt ile iner
+model/*.onnx
+!model/sahte_seg_argmax.onnx
+model/tidl_artifacts/
