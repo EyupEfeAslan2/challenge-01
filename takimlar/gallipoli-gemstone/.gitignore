@@ -4,7 +4,8 @@ __pycache__/
 # Yerel deneme çıktıları
 cikti/
 kayitlar/
-# Sahte model dosyaları training/sahte_model.py ile üretilir; gerçek model model/indir.txt ile iner
+# Gerçek model model/indir.txt ile iner, repoya konmaz. Yalnızca birkaç KB'lık sahte modeller
+# (training/sahte_model.py ile üretilir, YALNIZCA TEST İÇİN) repoda tutulur.
 model/*.onnx
-!model/sahte_seg_argmax.onnx
+!model/sahte_seg_*.onnx
 model/tidl_artifacts/
