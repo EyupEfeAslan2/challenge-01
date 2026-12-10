@@ -26,6 +26,8 @@ from .ayarlar import SINIF_SAYISI, SINIFLAR, YOK_SAYILAN
 from .gorsel import renklendir, yan_yana
 from .metrikler import karisiklik_matrisi, miou, piksel_dogrulugu, sinif_iou
 from .segmentasyon import TIDL, VARSAYILAN_ARTIFACT_DIZINI, Segmentasyon, varsayilan_model_bul
+from .sekans import sekansi_isle
+from .veri.kayit import KayitSekansi
 
 log = logging.getLogger("degerlendir")
 GORUNTU_UZANTILARI = (".png", ".jpg", ".jpeg")
@@ -112,6 +114,30 @@ def segmentasyonu_degerlendir(
     }
 
 
+def sekanslari_degerlendir(seg: Segmentasyon, sekans_dizini: Path, cikti: Path, adim: int) -> dict[str, float]:
+    """test-seti/sekanslar/<ad>/ (src/kaydet.py biçimi) üzerinde odometri + füzyon (+ gt.txt varsa ATE)."""
+    dizinler = sorted(d for d in sekans_dizini.iterdir() if (d / "kalibrasyon.json").is_file())
+    if not dizinler:
+        return {}
+    ek: dict[str, float] = {}
+    odo_ms, basari, ate_listesi = [], [], []
+    for d in dizinler:
+        s, _ = sekansi_isle(KayitSekansi(d, adim=adim), seg, cikti / "sekanslar", d.name)
+        if not s.kare_sayisi:
+            continue
+        odo_ms += s.odometri_ms
+        basari.append(s.basarili_kare / s.kare_sayisi)
+        if s.ate_rmse_m is not None:
+            ek[f"ate_rmse_m_{d.name}"] = round(s.ate_rmse_m, 4)
+            ate_listesi.append(s.ate_rmse_m)
+    if odo_ms:
+        ek["odometri_ort_ms"] = round(float(np.mean(odo_ms)), 2)
+        ek["odometri_basari_orani"] = round(float(np.mean(basari)), 4)
+    if ate_listesi:
+        ek["ate_rmse_m"] = round(float(np.mean(ate_listesi)), 4)
+    return ek
+
+
 def arguman_al(argv: list[str] | None = None) -> argparse.Namespace:
     a = argparse.ArgumentParser(description="test-seti/ üzerinde segmentasyon (ve varsa odometri) değerlendirmesi")
     a.add_argument("--test-seti", type=Path, required=True)
@@ -121,6 +147,7 @@ def arguman_al(argv: list[str] | None = None) -> argparse.Namespace:
     a.add_argument("--cpu", action="store_true", help="TIDL olsa bile yalnızca CPU kullan")
     a.add_argument("--isinma", type=int, default=5, help="zamanlanmayan ısınma çıkarımı sayısı")
     a.add_argument("--ornek-gorsel", type=int, default=6, help="kaydedilecek örnek görsel sayısı")
+    a.add_argument("--sekans-adim", type=int, default=1, help="sekanslarda her kaçıncı kare işlensin")
     return a.parse_args(argv)
 
 
@@ -148,6 +175,9 @@ def main(argv: list[str] | None = None) -> int:
     ek["tidl"] = 1.0 if seg.saglayici == TIDL else 0.0
     if sahte:
         ek["sahte_model"] = 1.0
+    sekans_dizini = ayarlar.test_seti / "sekanslar"
+    if sekans_dizini.is_dir():  # yoksa sessizce atla
+        ek.update(sekanslari_degerlendir(seg, sekans_dizini, ayarlar.cikti, ayarlar.sekans_adim))
 
     sonuc = {
         "metrik_adi": "mIoU (SAHTE MODEL)" if sahte else "mIoU",

@@ -81,3 +81,41 @@ derlenemeyebilir ya da ArgMax CPU'da kalabilir. Bu yüzden `Segmentasyon` sını
 - Bilinen sorun (resmi sayfa): office1-6'da 1560244316.03 anında bir derinlik karesi eksik. Eşleşmeyen
   kare atlanır.
 - Gerçek paketi indirdiğimizde varsayımları doğrulayıp bu bölümü güncelleyeceğiz.
+
+## 7. Odometri (`src/odometri.py`)
+
+- ORB + derinlikten 3B + PnP-RANSAC, kareler arası (anahtar kare yok). İlk sürüm için en basit ve
+  en hızlı yol; sürüklenme (drift) birikir.
+- Görüntü 0,5 ölçekle küçültülür (640×480 → 320×240). ORB `nlevels=4`, sonra anahtar noktalar
+  `cornerSubPix` ile alt piksele iyileştirilir. Sentetik sahnede bu iki adım, kareler arası öteleme
+  hatasını yaklaşık 5 cm'den 1 cm'nin altına indirdi. Sorun, piramit seviyelerinde kaba kalan
+  ORB konumlarıydı.
+- RANSAC EPnP ile yapılır, ardından inlier'larla Levenberg-Marquardt iyileştirmesi (`solvePnPRefineLM`)
+  gelir. 15'ten az inlier varsa ya da kareler arası öteleme 0,5 m'yi aşarsa kare reddedilir. Bu
+  durumda poz korunur ve o kare haritaya işlenmez.
+- Dünya çerçevesi ilk kameranın çerçevesidir (y aşağı). IMU ile yerçekimi hizalaması henüz yok.
+  Occupancy grid, ilk karede kameranın yere yaklaşık paralel tutulduğunu varsayar.
+
+## 8. Füzyon (`src/fuzyon.py`)
+
+- 5 cm voksel, **seyrek** yapı: sıralı int64 anahtarlar (eksen başına 19 bit, ±13 km) + (N, 6) sınıf
+  oyları. 20×20×4 m'lik yoğun bir ızgara 12,8 M voksel × 6 sınıf eder; bu 150 MB'ı aşar ve 4 GB
+  RAM'li kartta gereksiz yer kaplar.
+- Kare başına derinliğin her 4. pikseli kullanılır (640×480 → 160×120). 0,2–4 m dışındaki derinlikler
+  atılır, çünkü D435i'nin gürültüsü uzaklıkla karesel artar. En az 2 gözlemi olmayan vokseller
+  çıktıya girmez.
+- Occupancy grid (x-z düzlemi) ROS map_server kuralıyla yazılır: 254 boş, 0 dolu, 205 bilinmeyen.
+  Zemin yüksekliği, zemin voksellerinin y medyanıdır. Zeminden 0,10–1,80 m yükseklikteki zemin dışı
+  vokseller dolu sayılır. Çıktılar: `<ad>_occupancy.png`, `<ad>_occupancy.json` (orijin, çözünürlük)
+  ve `<ad>_vokseller.ply` (sınıf renkli).
+
+## 9. Değerlendirmede sekanslar ve zamanlama
+
+- `test-seti/sekanslar/<ad>/` yalnızca `src/kaydet.py` biçimindedir (`kalibrasyon.json` olan klasörler).
+  `gt.txt` (TUM) varsa ATE hesaplanır. Kendi kayıtlarımızda GT yok, OpenLORIS de lisansı ve boyutu
+  yüzünden test setine konamaz. Bu yüzden klasör şu an yok ve adım sessizce atlanıyor.
+- Isınma: "ilk 5 kare" yerine ilk görüntüyle 5 kez, zamanlanmadan çıkarım yapılır. Böylece test seti
+  5 örnekten küçük olsa da çalışır ve tüm örnekler hem metriğe hem gecikmeye girer.
+- Gecikme = ön işleme + model + son işleme (orijinal boyuta büyütme). Dosya okuma ve metrik hesabı
+  dahil değildir. Yalnızca modelin süresi ayrıca `ek_metrikler.model_ort_ms` alanına yazılır.
+  FPS = 1000 / ortalama gecikme (tek akış).
