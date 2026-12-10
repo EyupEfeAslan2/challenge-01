@@ -56,3 +56,28 @@ derlenemeyebilir ya da ArgMax CPU'da kalabilir. Bu yüzden `Segmentasyon` sını
   damganın en yakın iki komşusu alınır (vektörize). Varsayılan en büyük fark 20 ms'dir.
 - ATE ölçeksiz (SE(3)) Umeyama hizalamasıyla hesaplanır, çünkü RGB-D odometri metrik ölçek üretir.
   Ölçekli (Sim(3)) seçenek de var (`olcekli=True`).
+
+## 6. OpenLORIS-Scene okuyucusu (`src/veri/openloris.py`)
+
+- **Lisans:** CC BY-ND 4.0 (resmi indirme sayfası: "derivative datasets" dağıtılamaz). Bu yüzden veri
+  değiştirilmeden okunur. Her işlem bellekte yapılır, diske türetilmiş veri yazılmaz. Veri repoya ve
+  `test-seti/`'ne konmaz; okuyucunun testi klasöre dosya eklenmediğini de denetler.
+- **Varsayımlar:** Resmi sayfa paket biçimini yalnızca "png/csv/yaml, TUM'a benzer" diye tanımlıyor.
+  Klasör yapısını henüz görmedik. Varsayılanlar `OpenlorisAyar` ile değiştirilebilir:
+  - `color.txt` ve `aligned_depth.txt`: TUM `rgb.txt` gibi `zaman göreli_yol` satırları. Virgülle
+    ayrılmış (csv) satırlar ve başlık satırı da kabul edilir. Liste dosyası yoksa `color/` ve
+    `aligned_depth/` klasörleri taranır ve dosya adı zaman damgası sayılır.
+  - Derinlik: 16 bit, değer × 0,001 = metre (resmi SSS'de "scaled by a factor of 1000").
+    `aligned_depth` renge hizalıdır (resmi sensör tablosu).
+  - `groundtruth.txt`: TUM biçimi. Ofis sahnesinde OptiTrack, diğerlerinde LiDAR SLAM'den geliyor.
+    Ayrı bir `groundtruth.zip` olarak da dağıtılıyor. GT damgaları kamera damgalarından farklıdır
+    ve resmi sayfaya göre damgalara rastgele sapma eklenmiştir. ATE'de zaman eşleştirme bu yüzden
+    gerekli; ofset gerekiyorsa `zaman_eslestir(..., ofset=)` ile verilebilir.
+  - `sensors.yaml`: pyyaml bağımlılığı eklememek için düzenli ifadeyle okunur. Önce `d400_color`
+    ya da `color` bölümü aranır. `fx/fy/cx/cy` anahtarları, `intrinsics: [fx, fy, cx, cy]` ya da
+    3x3 `K`/`data` matrisi kabul edilir. Okunamazsa `OpenlorisAyar(ic=IcParametreler(...))` ile
+    elle verilir.
+- Renk ve derinlik zaman damgaları en yakın komşuyla (en fazla 20 ms) eşleştirilir.
+- Bilinen sorun (resmi sayfa): office1-6'da 1560244316.03 anında bir derinlik karesi eksik. Eşleşmeyen
+  kare atlanır.
+- Gerçek paketi indirdiğimizde varsayımları doğrulayıp bu bölümü güncelleyeceğiz.
