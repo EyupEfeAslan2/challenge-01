@@ -57,31 +57,10 @@ def test_yanlis_sinif_listesi_durdurur(sahte_modeller: dict[str, Path], tmp_path
 
 def test_sekans_ve_ate(sahte_modeller: dict[str, Path], tmp_path: Path) -> None:
     """test-seti/sekanslar/ varsa odometri + füzyon çalışmalı, gt.txt varsa ATE yazılmalı."""
-    from src.geometri import tum_yaz
-    from src.testler.sahne import poz, render
-    from src.veri import IcParametreler
-
-    IC = IcParametreler(600.0, 600.0, 319.5, 239.5, 640, 480)  # D435i çözünürlüğü; odometri 0.5 ölçekle çalışır
+    from src.testler.sahne import sentetik_kayit_yaz
 
     test_seti = kucuk_test_seti(tmp_path / "test-seti", 1)
-    kok = test_seti / "sekanslar" / "seq01"
-    (kok / "renk").mkdir(parents=True)
-    (kok / "derinlik").mkdir()
-    satirlar, pozlar, zamanlar = ["kare,zaman,renk,derinlik"], [], []
-    for i in range(8):
-        T = poz(1.0 * i, 0.02 * i, 0.0, 0.04 * i)
-        renk, derinlik, _ = render(T, IC)
-        ad = f"seq01_{i:06d}.png"
-        cv2.imwrite(str(kok / "renk" / ad), renk)
-        cv2.imwrite(str(kok / "derinlik" / ad), np.round(derinlik * 1000).astype(np.uint16))
-        satirlar.append(f"{i},{i / 30:.6f},renk/{ad},derinlik/{ad}")
-        pozlar.append(T)
-        zamanlar.append(i / 30)
-    (kok / "zaman.csv").write_text("\n".join(satirlar) + "\n")
-    (kok / "kalibrasyon.json").write_text(json.dumps({
-        "fx": IC.fx, "fy": IC.fy, "cx": IC.cx, "cy": IC.cy, "genislik": IC.genislik, "yukseklik": IC.yukseklik,
-        "depth_scale": 0.001}))
-    tum_yaz(kok / "gt.txt", np.array(zamanlar), np.array(pozlar))
+    sentetik_kayit_yaz(test_seti / "sekanslar" / "seq01")
 
     cikti = tmp_path / "cikti"
     assert main(["--test-seti", str(test_seti), "--cikti", str(cikti), "--model", str(sahte_modeller["argmax"]),

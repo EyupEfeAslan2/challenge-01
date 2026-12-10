@@ -64,3 +64,34 @@ def poz(yaw_derece: float, x: float, y: float, z: float) -> np.ndarray:
     T[:3, :3] = [[np.cos(a), 0, np.sin(a)], [0, 1, 0], [-np.sin(a), 0, np.cos(a)]]
     T[:3, 3] = [x, y, z]
     return T
+
+
+def sentetik_kayit_yaz(kok, adet: int = 8, ic: IcParametreler | None = None, gt: bool = True):
+    """src/kaydet.py biçiminde, bilinen yörüngeli sentetik bir sekans yazar (testler için)."""
+    import json
+    from pathlib import Path
+
+    from src.geometri import tum_yaz
+
+    ic = ic or IcParametreler(600.0, 600.0, 319.5, 239.5, 640, 480)  # D435i çözünürlüğü
+    kok = Path(kok)
+    (kok / "renk").mkdir(parents=True)
+    (kok / "derinlik").mkdir()
+    ad = kok.name
+    satirlar, pozlar, zamanlar = ["kare,zaman,renk,derinlik"], [], []
+    for i in range(adet):
+        T = poz(1.0 * i, 0.02 * i, 0.0, 0.04 * i)
+        renk, derinlik, _ = render(T, ic)
+        dosya = f"{ad}_{i:06d}.png"
+        cv2.imwrite(str(kok / "renk" / dosya), renk)
+        cv2.imwrite(str(kok / "derinlik" / dosya), np.round(derinlik * 1000).astype(np.uint16))
+        satirlar.append(f"{i},{i / 30:.6f},renk/{dosya},derinlik/{dosya}")
+        pozlar.append(T)
+        zamanlar.append(i / 30)
+    (kok / "zaman.csv").write_text("\n".join(satirlar) + "\n")
+    (kok / "kalibrasyon.json").write_text(json.dumps({
+        "fx": ic.fx, "fy": ic.fy, "cx": ic.cx, "cy": ic.cy, "genislik": ic.genislik, "yukseklik": ic.yukseklik,
+        "depth_scale": 0.001}))
+    if gt:
+        tum_yaz(kok / "gt.txt", np.array(zamanlar), np.array(pozlar))
+    return kok
