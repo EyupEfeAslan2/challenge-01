@@ -119,3 +119,20 @@ derlenemeyebilir ya da ArgMax CPU'da kalabilir. Bu yüzden `Segmentasyon` sını
 - Gecikme = ön işleme + model + son işleme (orijinal boyuta büyütme). Dosya okuma ve metrik hesabı
   dahil değildir. Yalnızca modelin süresi ayrıca `ek_metrikler.model_ort_ms` alanına yazılır.
   FPS = 1000 / ortalama gecikme (tek akış).
+
+## 10. Kayıt (`src/kaydet.py`)
+
+- Temel: librealsense `align-depth2color.py` (Apache 2.0). Örnekten alınan satırlar kodda
+  `[örnekten]` diye işaretli.
+- IMU (gyro + accel) video ile aynı pipeline'a değil, callback'li ayrı bir pipeline'a bağlanır. Video
+  pipeline'ı frameset eşitlemesi yaptığı için IMU örnekleri aynı pipeline'da gecikebilir ya da
+  düşebilir.
+- Derinlik filtreleri (`--filtre`), hizalanmış derinliğe uygulanır. Böylece kaydedilen derinlik
+  renkle piksel piksel uyumlu kalır. Varsayılan kapalıdır, çünkü temporal filtre hareket sırasında
+  iz bırakabilir.
+- PNG yazımı ayrı bir iş parçacığında yapılır (sıkıştırma 1). Kuyruk dolarsa kare atlanır ve sonunda
+  sayısı loglanır. Kamera hiç bekletilmez.
+- Baştaki 30 kare otomatik pozlama otursun diye kaydedilmez (`--isinma`).
+- Zaman damgaları cihazın `get_timestamp()` değeridir (ms → s). IMU ile aynı saat alanındadır.
+- pyrealsense2 `requirements.txt`'te değil, `requirements-demo.txt`'te. Değerlendirme buna bağımlı
+  değildir.
