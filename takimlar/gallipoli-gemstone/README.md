@@ -216,7 +216,7 @@ verisiyle aynı binada alındı.
 
 ## Bu yarışmadaki katkı
 
-[DOLDURULACAK: proje bu yarışma için mi geliştirildi?]
+Proje bu yarışma için geliştirilmiştir.
 
 Yarışma süresinde yapılanlar: FastDepth'in iki aşamalı ince ayarı ve hedef ortam verisinin toplanması, modelin 16 bit
 TIDL ile O1'in hızlandırıcısına uyarlanması, D435i referansıyla ölçüm ve hata analizi, değerlendirme, odometri ve
@@ -226,13 +226,14 @@ haritalama yazılımı.
 
 - **Claude Code (Anthropic):** `src/` altındaki değerlendirme, derinlik çıkarımı, odometri, harita, kayıt ve demo
   kodlarının ve birim testlerinin yazımı; bu README'nin ve `docs/` belgelerinin, ekibin ölçüm raporundan derlenmesi.
+- Başka bir yapay zekâ aracı kullanılmadı.
 
 ## Takım ve lisans
 
 - **Takım:** gallipoli-gemstone
 - **Takım Kaptanı:** EyupEfeAslan2
-- **Üyeler:** [DOLDURULACAK: GitHub kullanıcı adları]
-- **Danışman:** [DOLDURULACAK: var / yok]
+- **Üyeler:** EyupEfeAslan2, fridayali
+- **Danışman:** var
 - **Lisans:** Bu repodaki çalışmalar referans repodaki lisans koşullarına tabidir; [LICENSE](LICENSE) dosyasına bakın.
 - **Üçüncü taraf model, veri seti ve kütüphaneler:**
 
