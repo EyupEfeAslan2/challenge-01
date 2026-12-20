@@ -81,3 +81,23 @@ def test_uctan_uca(kirmizi_model: Path, tmp_path: Path) -> None:
     assert s["metrik_degeri"] == pytest.approx(0.5 / 3.5, abs=1e-3)
     assert s["ek_metrikler"]["delta1"] == 1.0
     assert (tmp_path / "c/ornekler/a.jpg").is_file()
+
+
+def test_tidl_acilamazsa_cpuya_duser(kirmizi_model: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    import onnxruntime as ort
+
+    from src import derinlik
+
+    gercek = ort.InferenceSession
+
+    def sahte_oturum(*a, providers=None, **k):
+        if providers and providers[0] == derinlik.TIDL:
+            raise RuntimeError("TIDL yok")
+        return gercek(*a, providers=providers, **k)
+
+    (tmp_path / "art").mkdir()
+    (tmp_path / "art" / "x.bin").write_bytes(b"0")
+    monkeypatch.setattr(derinlik.ort, "get_available_providers", lambda: [derinlik.TIDL, derinlik.CPU])
+    monkeypatch.setattr(derinlik.ort, "InferenceSession", sahte_oturum)
+    m = DerinlikTahmini(kirmizi_model, tmp_path / "art")
+    assert m.saglayici == derinlik.CPU

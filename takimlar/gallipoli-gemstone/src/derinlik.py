@@ -53,8 +53,14 @@ class DerinlikTahmini:
                                "debug_level": int(os.environ.get("TIDL_DEBUG", "0"))}, {}]
             else:
                 log.warning("TIDL var ama artifact klasörü yok ya da boş (%s); CPU kullanılacak", artifact)
-        self.oturum = ort.InferenceSession(str(model_yolu), sess_options=ayar,
-                                           providers=saglayicilar, provider_options=secenekler)
+        try:
+            self.oturum = ort.InferenceSession(str(model_yolu), sess_options=ayar,
+                                               providers=saglayicilar, provider_options=secenekler)
+        except Exception as hata:  # TIDL oturumu açılamazsa değerlendirme çökmesin, CPU'ya düşülsün
+            if saglayicilar[0] != TIDL:
+                raise
+            log.error("TIDL oturumu açılamadı (%s); model CPU'da çalışacak", hata)
+            self.oturum = ort.InferenceSession(str(model_yolu), sess_options=ayar, providers=[CPU])
         self.saglayici: str = self.oturum.get_providers()[0]
         giris = self.oturum.get_inputs()[0]
         sekil = list(giris.shape)
