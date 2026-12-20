@@ -160,7 +160,7 @@ CIKTI_DIZINI=/tmp/gg-cikti bash degerlendir.sh
 | Uçtan uca video işleme (okuma, ön/son işleme, çizim dahil) | yaklaşık 6 FPS |
 
 Aradaki fark kartın CPU'sunda Python ile yapılan işlemlerden gelir.
-`olcum/calistir.py` ile kartta alınan sonuç ve yalnız CPU karşılaştırması: [DOLDURULACAK]
+Yalnız CPU ile hız karşılaştırması ölçülmedi; `python3 -m src.hiz_testi --cpu` ile alınabilir.
 
 ### Doğruluk
 
