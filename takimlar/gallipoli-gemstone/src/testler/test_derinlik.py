@@ -11,8 +11,8 @@ import onnx
 import pytest
 from onnx import TensorProto, helper
 
-from src.degerlendir_derinlik import main
-from src.derinlik import DerinlikTahmini, derinlik_metrikleri
+from src.degerlendir import main
+from src.derinlik import DerinlikTahmini, derinlik_metrikleri, kirpma_dilimi
 
 
 @pytest.fixture()
@@ -51,6 +51,21 @@ def test_tahmin_kanal_sirasi_ve_boyut(kirmizi_model: Path) -> None:
     assert np.allclose(d, 4.0, atol=1e-4)
 
 
+def test_genis_goruntu_ortadan_kirpilir(kirmizi_model: Path) -> None:
+    assert kirpma_dilimi(480, 640) == (slice(0, 480), slice(0, 640))
+    assert kirpma_dilimi(480, 848) == (slice(0, 480), slice(104, 744))
+    d = DerinlikTahmini(kirmizi_model, cpu_zorla=True).tahmin(np.full((480, 848, 3), 255, np.uint8))
+    assert (d[:, :104] == 0).all() and np.allclose(d[:, 104:744], 4.0, atol=1e-4)
+
+
+def test_teslim_modeli_yuklenir() -> None:
+    """Repodaki model: 224x224 giriş, pozitif ve makul metre çıkışı."""
+    m = DerinlikTahmini(cpu_zorla=True)
+    assert m.boyut == (224, 224)
+    d = m.tahmin(np.full((480, 640, 3), 128, np.uint8))
+    assert np.isfinite(d).all() and 0.1 < float(np.median(d)) < 15.0
+
+
 def test_uctan_uca(kirmizi_model: Path, tmp_path: Path) -> None:
     for k in ("girdi", "hedef"):
         (tmp_path / "set" / k).mkdir(parents=True)
@@ -63,6 +78,6 @@ def test_uctan_uca(kirmizi_model: Path, tmp_path: Path) -> None:
     assert main(["--model", str(kirmizi_model), "--test-seti", str(tmp_path / "set"),
                  "--cikti", str(tmp_path / "c"), "--cpu"]) == 0
     s = json.loads((tmp_path / "c/sonuc.json").read_text(encoding="utf-8"))
-    assert s["metrik_degeri"] == pytest.approx(0.5, abs=1e-3)
+    assert s["metrik_degeri"] == pytest.approx(0.5 / 3.5, abs=1e-3)
     assert s["ek_metrikler"]["delta1"] == 1.0
     assert (tmp_path / "c/ornekler/a.jpg").is_file()

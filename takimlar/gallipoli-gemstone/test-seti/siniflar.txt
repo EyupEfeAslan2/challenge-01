@@ -1,6 +1,0 @@
-zemin
-duvar_yapi
-kapi
-mobilya
-insan
-esya_engel

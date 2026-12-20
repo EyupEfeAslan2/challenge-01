@@ -1,8 +1,9 @@
 """RGB görüntüden metrik derinlik tahmini (FastDepth, ONNX) ve derinlik metrikleri.
 
-Giriş boyutu modelden okunur. Varsayılan ön işleme özgün FastDepth ile aynıdır: RGB, 0-1 ölçeği,
-ImageNet normalizasyonu yok; çıkış metre. Özgün değerlendirme görüntüyü küçültüp ortadan kırpar;
-burada tüm kare derinlik gerektiği için kırpma yapılmaz, kare doğrudan giriş boyutuna küçültülür.
+Ön işleme eğitimdekiyle aynıdır: görüntü ortadan 4:3 kırpılır, modelin giriş boyutuna (224x224)
+küçültülür, RGB'ye çevrilip 0-1 aralığına ölçeklenir (ImageNet normalizasyonu yok). Çıkış metredir.
+640x480 görüntü zaten 4:3 olduğu için kırpılmaz; daha geniş görüntülerde kırpma dışında kalan
+pikseller 0 (tahmin yok) olur.
 """
 
 from __future__ import annotations
@@ -15,16 +16,30 @@ import cv2
 import numpy as np
 import onnxruntime as ort
 
+from .ayarlar import ARTIFACT_DIZINI, EN_AZ_DERINLIK, EN_FAZLA_DERINLIK, MODEL_YOLU
+
 log = logging.getLogger(__name__)
 
 TIDL = "TIDLExecutionProvider"
 CPU = "CPUExecutionProvider"
 
 
+def kirpma_dilimi(yukseklik: int, genislik: int) -> tuple[slice, slice]:
+    """Ortadan 4:3 kırpmanın (satır, sütun) dilimleri."""
+    if genislik * 3 >= yukseklik * 4:
+        g = round(yukseklik * 4 / 3)
+        x = (genislik - g) // 2
+        return slice(0, yukseklik), slice(x, x + g)
+    y = round(genislik * 3 / 4)
+    ust = (yukseklik - y) // 2
+    return slice(ust, ust + y), slice(0, genislik)
+
+
 class DerinlikTahmini:
     """Bir BGR görüntüden orijinal boyutta, metre cinsinden float32 derinlik üretir."""
 
-    def __init__(self, model_yolu: Path | str, artifact_dizini: Path | str | None = None,
+    def __init__(self, model_yolu: Path | str = MODEL_YOLU,
+                 artifact_dizini: Path | str | None = ARTIFACT_DIZINI,
                  cpu_zorla: bool = False) -> None:
         artifact = Path(artifact_dizini) if artifact_dizini is not None else None
         artifact_var = artifact is not None and artifact.is_dir() and any(artifact.iterdir())
@@ -51,7 +66,7 @@ class DerinlikTahmini:
         log.info("Derinlik modeli: %s, giriş %s, sağlayıcı %s", Path(model_yolu).name, self.boyut, self.saglayici)
 
     def on_isle(self, bgr: np.ndarray) -> np.ndarray:
-        kucuk = cv2.resize(bgr, self.boyut[::-1], interpolation=cv2.INTER_LINEAR)
+        kucuk = cv2.resize(bgr[kirpma_dilimi(*bgr.shape[:2])], self.boyut[::-1], interpolation=cv2.INTER_LINEAR)
         x = cv2.cvtColor(kucuk, cv2.COLOR_BGR2RGB).astype(np.float32) / 255.0
         return np.ascontiguousarray(x.transpose(2, 0, 1)[None])
 
@@ -63,14 +78,18 @@ class DerinlikTahmini:
         d = np.squeeze(cikis).astype(np.float32)
         if d.ndim != 2:
             raise ValueError(f"beklenmeyen çıkış şekli {cikis.shape}; tek kanallı derinlik olmalı")
-        return cv2.resize(d, (boyut[1], boyut[0]), interpolation=cv2.INTER_LINEAR)
+        satir, sutun = kirpma_dilimi(*boyut)
+        tam = np.zeros(boyut, np.float32)
+        tam[satir, sutun] = cv2.resize(d, (sutun.stop - sutun.start, satir.stop - satir.start),
+                                       interpolation=cv2.INTER_LINEAR)
+        return tam
 
     def tahmin(self, bgr: np.ndarray) -> np.ndarray:
         return self.son_isle(self.ham_cikarim(self.on_isle(bgr)), bgr.shape[:2])
 
 
-def derinlik_metrikleri(tahmin_m: np.ndarray, gercek_m: np.ndarray, en_az: float = 0.2,
-                        en_fazla: float = 10.0) -> dict[str, float] | None:
+def derinlik_metrikleri(tahmin_m: np.ndarray, gercek_m: np.ndarray, en_az: float = EN_AZ_DERINLIK,
+                        en_fazla: float = EN_FAZLA_DERINLIK) -> dict[str, float] | None:
     """Tek karenin hataları; gerçek derinliği [en_az, en_fazla] dışındaki pikseller sayılmaz.
 
     Ölçek düzeltmesi (medyan hizalama) YAPILMAZ. Geçerli piksel yoksa None döner.
@@ -95,3 +114,10 @@ def derinlik_metrikleri(tahmin_m: np.ndarray, gercek_m: np.ndarray, en_az: float
         "delta2": float(np.mean(oran < 1.25**2)),
         "delta3": float(np.mean(oran < 1.25**3)),
     }
+
+
+def renklendir(derinlik_m: np.ndarray, en_fazla: float = 5.0) -> np.ndarray:
+    """Derinliği turbo renk haritasıyla BGR'ye çevirir (0 = siyah, ölçüm/tahmin yok)."""
+    renk = cv2.applyColorMap((np.clip(derinlik_m / en_fazla, 0, 1) * 255).astype(np.uint8), cv2.COLORMAP_TURBO)
+    renk[derinlik_m <= 0] = 0
+    return renk

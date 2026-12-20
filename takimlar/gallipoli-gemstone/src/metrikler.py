@@ -1,8 +1,4 @@
-"""Segmentasyon ve odometri metrikleri (yalnızca numpy).
-
-Segmentasyon: karışıklık matrisi, sınıf bazlı IoU, mIoU, piksel doğruluğu.
-  mIoU tanımı (docs/kararlar.md): yalnızca gerçek etikette en az bir pikseli bulunan sınıfların
-  IoU ortalaması. Yok sayılan (255) pikseller hiçbir hesaba katılmaz.
+"""Odometri metrikleri (yalnızca numpy). Derinlik metrikleri src/derinlik.py içindedir.
 
 Odometri: TUM zaman damgası eşleştirme, Umeyama hizalaması (varsayılan ölçeksiz, SE(3)) ve
   ATE RMSE (Sturm vd. 2012, TUM RGB-D benchmark tanımı). GPL lisanslı araçlar (evo vb.)
@@ -17,50 +13,6 @@ from pathlib import Path
 import numpy as np
 
 from .geometri import tum_oku
-
-# --------------------------------------------------------------------------- segmentasyon
-
-
-def karisiklik_matrisi(gercek: np.ndarray, tahmin: np.ndarray, sinif_sayisi: int, yok_sayilan: int = 255) -> np.ndarray:
-    """(sinif_sayisi, sinif_sayisi) int64 matris; satır = gerçek sınıf, sütun = tahmin."""
-    gercek = np.asarray(gercek)
-    tahmin = np.asarray(tahmin)
-    if gercek.shape != tahmin.shape:
-        raise ValueError(f"maske {gercek.shape} ile tahmin {tahmin.shape} aynı boyutta olmalı")
-    gecerli = gercek != yok_sayilan
-    g = gercek[gecerli].astype(np.int64)
-    t = tahmin[gecerli].astype(np.int64)
-    if g.size and (g.min() < 0 or g.max() >= sinif_sayisi):
-        raise ValueError(f"maskede geçersiz sınıf değeri var (0..{sinif_sayisi - 1} ya da {yok_sayilan} olmalı)")
-    if t.size and (t.min() < 0 or t.max() >= sinif_sayisi):
-        raise ValueError(f"tahminde geçersiz sınıf değeri var (0..{sinif_sayisi - 1} olmalı)")
-    return np.bincount(g * sinif_sayisi + t, minlength=sinif_sayisi**2).reshape(sinif_sayisi, sinif_sayisi)
-
-
-def sinif_iou(km: np.ndarray) -> np.ndarray:
-    """Sınıf bazlı IoU. Gerçek etikette bulunmayan sınıflar NaN döner."""
-    km = km.astype(np.float64)
-    kesisim = np.diag(km)
-    gercek_toplam = km.sum(axis=1)
-    birlesim = gercek_toplam + km.sum(axis=0) - kesisim
-    iou = np.divide(kesisim, birlesim, out=np.zeros_like(kesisim), where=birlesim > 0)
-    iou[gercek_toplam == 0] = np.nan
-    return iou
-
-
-def miou(km: np.ndarray) -> float:
-    """Gerçek etikette en az bir pikseli olan sınıfların IoU ortalaması (hiç yoksa 0)."""
-    iou = sinif_iou(km)
-    return float(np.nanmean(iou)) if np.any(~np.isnan(iou)) else 0.0
-
-
-def piksel_dogrulugu(km: np.ndarray) -> float:
-    toplam = km.sum()
-    return float(np.trace(km) / toplam) if toplam else 0.0
-
-
-# --------------------------------------------------------------------------- odometri / ATE
-
 
 def zaman_eslestir(zaman_a: np.ndarray, zaman_b: np.ndarray, en_fazla_fark: float = 0.02, ofset: float = 0.0) -> np.ndarray:
     """İki zaman dizisini eşleştirir; (M, 2) indeks çiftleri döndürür (a'ya göre sıralı).

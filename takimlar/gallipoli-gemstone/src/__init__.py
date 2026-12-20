@@ -1,1 +1,1 @@
-"""gallipoli-gemstone: iç mekân semantik RGB-D haritalama (T3 Gemstone O1)."""
+"""gallipoli-gemstone: tek kameradan metrik derinlik ve haritalama (T3 Gemstone O1)."""

@@ -8,61 +8,12 @@ import numpy as np
 import pytest
 
 from src.geometri import kuaterniyondan_matris, matristen_kuaterniyon, tum_oku, tum_yaz, poz_matrisi
-from src.metrikler import (
-    ate, ate_dosyadan, karisiklik_matrisi, miou, piksel_dogrulugu, sinif_iou, umeyama_hizala, zaman_eslestir,
-)
+from src.metrikler import ate, ate_dosyadan, umeyama_hizala, zaman_eslestir
 
 
 def rastgele_donme(rng: np.random.Generator) -> np.ndarray:
     q = rng.standard_normal(4)
     return kuaterniyondan_matris(q / np.linalg.norm(q))
-
-
-# --------------------------------------------------------------------------- segmentasyon
-
-
-def test_karisiklik_matrisi_elle() -> None:
-    gercek = np.array([[0, 0, 1], [1, 2, 255]])
-    tahmin = np.array([[0, 1, 1], [1, 0, 2]])  # 255'in karşılığı (2) sayılmamalı
-    km = karisiklik_matrisi(gercek, tahmin, 3)
-    assert km.tolist() == [[1, 1, 0], [0, 2, 0], [1, 0, 0]]
-
-
-def test_iou_miou_dogruluk_elle() -> None:
-    km = np.array([[1, 1, 0], [0, 2, 0], [1, 0, 0]])
-    # sınıf 0: 1 / (2 + 2 - 1) = 1/3, sınıf 1: 2 / (2 + 3 - 2) = 2/3, sınıf 2: 0 / (1 + 0 - 0) = 0
-    np.testing.assert_allclose(sinif_iou(km), [1 / 3, 2 / 3, 0.0])
-    assert miou(km) == pytest.approx(1 / 3)
-    assert piksel_dogrulugu(km) == pytest.approx(3 / 5)
-
-
-def test_gercekte_olmayan_sinif_ortalamaya_girmez() -> None:
-    gercek = np.array([0, 0, 1, 1])
-    tahmin = np.array([0, 0, 1, 2])  # sınıf 2 yalnızca tahminde var
-    km = karisiklik_matrisi(gercek, tahmin, 4)
-    iou = sinif_iou(km)
-    assert iou[0] == 1.0 and iou[1] == 0.5
-    assert np.isnan(iou[2]) and np.isnan(iou[3])
-    assert miou(km) == pytest.approx(0.75)  # (1 + 0.5) / 2; 6 sınıfa bölünseydi 0.25 olurdu
-
-
-def test_mukemmel_tahmin_ve_bos_maske() -> None:
-    m = np.random.default_rng(0).integers(0, 6, (20, 30))
-    assert miou(karisiklik_matrisi(m, m, 6)) == 1.0
-    km = karisiklik_matrisi(np.full((4, 4), 255), np.zeros((4, 4), int), 6)
-    assert km.sum() == 0 and miou(km) == 0.0 and piksel_dogrulugu(km) == 0.0
-
-
-def test_gecersiz_degerler_hata_verir() -> None:
-    with pytest.raises(ValueError):
-        karisiklik_matrisi(np.array([7]), np.array([0]), 6)
-    with pytest.raises(ValueError):
-        karisiklik_matrisi(np.array([0]), np.array([9]), 6)
-    with pytest.raises(ValueError):
-        karisiklik_matrisi(np.zeros((2, 2)), np.zeros((2, 3)), 6)
-
-
-# --------------------------------------------------------------------------- geometri
 
 
 def test_kuaterniyon_gidis_donus() -> None:

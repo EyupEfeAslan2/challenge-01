@@ -1,31 +1,27 @@
-"""Pozlu RGB-D kareleri ve sınıf haritalarından 3B semantik voksel harita ve 2B occupancy grid.
+"""Pozlu derinlik karelerinden seyrek 3B voksel harita ve 2B engel (occupancy) haritası.
 
-Voksel harita seyrek tutulur: sıralı int64 voksel anahtarları + (N, C) sınıf oyları. Her kare
-vektörize işlenir (np.unique, searchsorted, np.add.at); Python döngüsü yoktur. 5 cm voksel ile
-20x20x4 m'lik yoğun bir ızgara 150 MB'ı aşacağı için seyrek yapı seçildi (docs/kararlar.md).
+Voksel harita seyrek tutulur: sıralı int64 voksel anahtarları + gözlem sayıları. Her kare vektörize
+işlenir; Python döngüsü yoktur.
 
-Dünya çerçevesi odometrinin çerçevesidir (ilk kamera; y aşağı). Occupancy grid x-z düzlemindedir:
-  - kazanan sınıfı zemin olan vokseller -> boş (254)
-  - zemin üstünde [engel_alt, engel_ust] yüksekliğindeki diğer vokseller -> dolu (0)
+Dünya çerçevesi ilk kameranın çerçevesidir (y aşağı); ilk karede kameranın yatay baktığı varsayılır.
+Zemin yüksekliği, kameranın altındaki voksellerin en yoğun olduğu katmandan bulunur. Grid x-z düzlemindedir:
+  - zemin katmanındaki vokseller -> boş (254)
+  - zeminin [engel_alt, engel_ust] üstündeki vokseller -> dolu (0)
   - bilinmeyen -> 205 (ROS map_server kuralı)
 """
 
 from __future__ import annotations
 
 import json
-import logging
 from dataclasses import dataclass
 from pathlib import Path
 
 import cv2
 import numpy as np
 
-from .ayarlar import RENKLER, SINIF_SAYISI, YOK_SAYILAN, ZEMIN
 from .veri import IcParametreler
 
-log = logging.getLogger(__name__)
-
-_BIT = 19  # 3 x 19 = 57 bit; sınıf sayısıyla (x6) çarpım da int64 içinde kalır (±13 km @ 5 cm)
+_BIT = 20  # 3 x 20 = 60 bit
 _KAYMA = 1 << (_BIT - 1)
 _MASKE = (1 << _BIT) - 1
 BOS, DOLU, BILINMEYEN = 254, 0, 205
@@ -45,86 +41,66 @@ class FuzyonAyar:
     voksel: float = 0.05  # metre
     adim_px: int = 4  # her kaçıncı piksel kullanılsın (640x480 -> 160x120 nokta)
     en_az_derinlik: float = 0.2
-    en_fazla_derinlik: float = 4.0  # D435i derinlik gürültüsü uzakta hızla artıyor
-    en_az_oy: int = 2  # bu kadar gözlemden az alan voksel haritada sayılmaz
+    en_fazla_derinlik: float = 4.0
+    en_az_gozlem: int = 2  # daha az gözlenen vokseller haritada sayılmaz
     engel_alt: float = 0.10  # zeminden yükseklik, metre
     engel_ust: float = 1.80
 
 
-class SemantikHarita:
+class VokselHarita:
     def __init__(self, ayar: FuzyonAyar | None = None) -> None:
         self.ayar = ayar or FuzyonAyar()
         self.anahtarlar = np.zeros(0, np.int64)  # sıralı
-        self.oylar = np.zeros((0, SINIF_SAYISI), np.uint32)
+        self.sayilar = np.zeros(0, np.int64)
 
     def __len__(self) -> int:
         return len(self.anahtarlar)
 
-    # ------------------------------------------------------------------ füzyon
-
-    def noktalar(self, derinlik_m: np.ndarray, sinif: np.ndarray, ic: IcParametreler, poz: np.ndarray
-                 ) -> tuple[np.ndarray, np.ndarray]:
-        """Seyreltilmiş pikselleri dünya noktalarına çevirir: ((N,3), (N,) sınıf)."""
+    def noktalar(self, derinlik_m: np.ndarray, ic: IcParametreler, poz: np.ndarray) -> np.ndarray:
+        """Seyreltilmiş pikselleri (N, 3) dünya noktalarına çevirir."""
         a = self.ayar
-        if sinif.shape != derinlik_m.shape:
-            sinif = cv2.resize(sinif, (derinlik_m.shape[1], derinlik_m.shape[0]), interpolation=cv2.INTER_NEAREST)
-        oran = derinlik_m.shape[1] / ic.genislik  # derinlik farklı çözünürlükteyse iç parametreleri ölçekle
-        fx, fy, cx, cy = ic.fx * oran, ic.fy * oran, (ic.cx + 0.5) * oran - 0.5, (ic.cy + 0.5) * oran - 0.5
         v, u = np.mgrid[0:derinlik_m.shape[0]:a.adim_px, 0:derinlik_m.shape[1]:a.adim_px]
         z = derinlik_m[v, u]
-        s = sinif[v, u]
-        gecerli = (z > a.en_az_derinlik) & (z < a.en_fazla_derinlik) & (s != YOK_SAYILAN) & (s < SINIF_SAYISI)
-        z, u, v, s = z[gecerli], u[gecerli], v[gecerli], s[gecerli]
-        kamera = np.stack([(u - cx) * z / fx, (v - cy) * z / fy, z], 1)
-        dunya = kamera @ poz[:3, :3].T + poz[:3, 3]
-        return dunya, s.astype(np.int64)
+        gecerli = (z > a.en_az_derinlik) & (z < a.en_fazla_derinlik)
+        z, u, v = z[gecerli], u[gecerli], v[gecerli]
+        kamera = np.stack([(u - ic.cx) * z / ic.fx, (v - ic.cy) * z / ic.fy, z], 1)
+        return kamera @ poz[:3, :3].T + poz[:3, 3]
 
-    def isle(self, derinlik_m: np.ndarray, sinif: np.ndarray, ic: IcParametreler, poz: np.ndarray) -> int:
+    def isle(self, derinlik_m: np.ndarray, ic: IcParametreler, poz: np.ndarray) -> int:
         """Bir kareyi haritaya işler; işlenen nokta sayısını döndürür."""
-        dunya, s = self.noktalar(derinlik_m, sinif, ic, poz)
-        if len(s) == 0:
+        dunya = self.noktalar(derinlik_m, ic, poz)
+        if len(dunya) == 0:
             return 0
-        anahtar = _paketle(np.floor(dunya / self.ayar.voksel))
-        # Aynı kare içinde (voksel, sınıf) çiftlerini say
-        cift, sayi = np.unique(anahtar * SINIF_SAYISI + s, return_counts=True)
-        a_yeni, s_yeni = cift // SINIF_SAYISI, cift % SINIF_SAYISI
-        # Haritada olmayan voksel anahtarlarını ekle (sıralı kalacak şekilde)
-        benzersiz = np.unique(a_yeni)
-        konum = np.searchsorted(self.anahtarlar, benzersiz)
-        var = (konum < len(self.anahtarlar)) & (self.anahtarlar[np.minimum(konum, len(self.anahtarlar) - 1)] == benzersiz) \
-            if len(self.anahtarlar) else np.zeros(len(benzersiz), bool)
-        yeni = benzersiz[~var]
-        if len(yeni):
-            yer = np.searchsorted(self.anahtarlar, yeni)
-            self.anahtarlar = np.insert(self.anahtarlar, yer, yeni)
-            self.oylar = np.insert(self.oylar, yer, 0, axis=0)
-        satir = np.searchsorted(self.anahtarlar, a_yeni)
-        np.add.at(self.oylar, (satir, s_yeni), sayi.astype(np.uint32))
-        return int(len(s))
+        yeni, sayi = np.unique(_paketle(np.floor(dunya / self.ayar.voksel)), return_counts=True)
+        tum = np.concatenate([self.anahtarlar, yeni])
+        self.anahtarlar, yer = np.unique(tum, return_inverse=True)
+        toplam = np.zeros(len(self.anahtarlar), np.int64)
+        np.add.at(toplam, yer, np.concatenate([self.sayilar, sayi]))
+        self.sayilar = toplam
+        return len(dunya)
 
-    # ------------------------------------------------------------------ çıktılar
+    def vokseller(self) -> np.ndarray:
+        """Yeterince gözlenen voksellerin merkezleri (N, 3), metre."""
+        return (_ac(self.anahtarlar[self.sayilar >= self.ayar.en_az_gozlem]) + 0.5) * self.ayar.voksel
 
-    def vokseller(self) -> tuple[np.ndarray, np.ndarray]:
-        """En az `en_az_oy` gözlemli voksellerin merkezleri (N,3) ve kazanan sınıfları (N,)."""
-        toplam = self.oylar.sum(1)
-        secili = toplam >= self.ayar.en_az_oy
-        merkez = (_ac(self.anahtarlar[secili]) + 0.5) * self.ayar.voksel
-        return merkez, np.argmax(self.oylar[secili], axis=1)
+    def zemin_yuksekligi(self, merkez: np.ndarray) -> float:
+        """Kameranın altındaki (y > 0) en kalabalık voksel katmanının y değeri."""
+        alt = merkez[merkez[:, 1] > 0, 1]
+        if len(alt) == 0:
+            return float(merkez[:, 1].max())
+        katman, sayi = np.unique(np.floor(alt / self.ayar.voksel).astype(np.int64), return_counts=True)
+        return float((katman[np.argmax(sayi)] + 0.5) * self.ayar.voksel)
 
     def occupancy_grid(self) -> tuple[np.ndarray, dict]:
-        """2B occupancy grid (uint8, satır = z, sütun = x) ve meta bilgisi (orijin, çözünürlük)."""
+        """2B grid (uint8, satır = z, sütun = x) ve meta bilgisi (orijin, çözünürlük)."""
         a = self.ayar
-        merkez, sinif = self.vokseller()
+        merkez = self.vokseller()
         if len(merkez) == 0:
             return np.full((1, 1), BILINMEYEN, np.uint8), {"cozunurluk_m": a.voksel, "orijin_xz_m": [0.0, 0.0]}
-        zemin = sinif == ZEMIN
-        if zemin.any():
-            zemin_y = float(np.median(merkez[zemin, 1]))
-        else:
-            zemin_y = float(np.percentile(merkez[:, 1], 98))
-            log.warning("Haritada zemin vokseli yok; zemin yüksekliği tahmin edildi (y=%.2f)", zemin_y)
+        zemin_y = self.zemin_yuksekligi(merkez)
         yukseklik = zemin_y - merkez[:, 1]  # y aşağı baktığı için
-        engel = ~zemin & (yukseklik >= a.engel_alt) & (yukseklik <= a.engel_ust)
+        zemin = np.abs(yukseklik) < a.engel_alt
+        engel = (yukseklik >= a.engel_alt) & (yukseklik <= a.engel_ust)
 
         ij = np.floor(merkez[:, [0, 2]] / a.voksel).astype(np.int64)
         en_kucuk = ij.min(0)
@@ -143,13 +119,19 @@ class SemantikHarita:
         return grid, meta
 
     def kaydet(self, dizin: Path, ad: str = "harita") -> None:
-        """occupancy PNG + meta JSON + renkli voksel PLY yazar."""
+        """occupancy PNG + meta JSON + yüksekliğe göre renklendirilmiş voksel PLY yazar."""
         dizin.mkdir(parents=True, exist_ok=True)
         grid, meta = self.occupancy_grid()
         cv2.imwrite(str(dizin / f"{ad}_occupancy.png"), grid)
         (dizin / f"{ad}_occupancy.json").write_text(json.dumps(meta, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-        merkez, sinif = self.vokseller()
-        ply_yaz(dizin / f"{ad}_vokseller.ply", merkez, RENKLER[sinif])
+        merkez = self.vokseller()
+        if len(merkez):
+            ton = np.clip((meta["zemin_y_m"] - merkez[:, 1]) / 2.5, 0, 1)
+            bgr = cv2.applyColorMap((ton * 255).astype(np.uint8).reshape(-1, 1), cv2.COLORMAP_TURBO)[:, 0]
+            renk = bgr[:, ::-1]
+        else:
+            renk = np.zeros((0, 3), np.uint8)
+        ply_yaz(dizin / f"{ad}_vokseller.ply", merkez, renk)
 
 
 def ply_yaz(yol: Path, noktalar: np.ndarray, renkler: np.ndarray) -> None:

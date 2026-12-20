@@ -1,7 +1,7 @@
-"""Canlı demo: D435i'den (ya da kayıtlı bir klasörden) segmentasyon + odometri + semantik harita.
+"""Canlı demo: D435i'den (ya da kayıtlı bir klasörden) tek RGB kameradan derinlik + odometri + engel haritası.
 
 Kaynak: pyrealsense2 kuruluysa ve --kayit verilmediyse canlı kamera; yoksa --kayit ile verilen
-src/kaydet.py biçimindeki klasör. Görüntü (renk+segmentasyon | derinlik | occupancy + yörünge)
+src/kaydet.py biçimindeki klasör. Görüntü (renk | model derinliği | D435i derinliği | engel haritası + yörünge)
 pencereye ya da --video ile MP4 dosyasına yazılır. Sonunda harita (--cikti) kaydedilir.
 
 Değerlendirmede KULLANILMAZ.
@@ -24,11 +24,11 @@ from typing import Iterator
 import cv2
 import numpy as np
 
-from .fuzyon import BILINMEYEN, FuzyonAyar, SemantikHarita
+from .ayarlar import ARTIFACT_DIZINI, MODEL_YOLU
+from .derinlik import DerinlikTahmini, renklendir
+from .fuzyon import BILINMEYEN, VokselHarita
 from .geometri import tum_yaz
-from .gorsel import bindir
 from .odometri import Odometri
-from .segmentasyon import VARSAYILAN_ARTIFACT_DIZINI, Segmentasyon, varsayilan_model_bul
 from .veri import IcParametreler, Kare
 from .veri.kayit import KayitSekansi
 
@@ -79,7 +79,7 @@ class CanliKamera:
         return None
 
 
-def harita_paneli(harita: SemantikHarita, pozlar: list[np.ndarray]) -> np.ndarray:
+def harita_paneli(harita: VokselHarita, pozlar: list[np.ndarray]) -> np.ndarray:
     """Occupancy grid'i (yukarı = ileri z) yörünge ve güncel kamerayla birlikte çizer."""
     grid, meta = harita.occupancy_grid()
     panel = cv2.cvtColor(grid, cv2.COLOR_GRAY2BGR)
@@ -106,21 +106,24 @@ def harita_paneli(harita: SemantikHarita, pozlar: list[np.ndarray]) -> np.ndarra
     return tuval
 
 
-def kompozit(kare: Kare, sinif: np.ndarray, harita_gorsel: np.ndarray, bilgi: str) -> np.ndarray:
-    sol = cv2.resize(bindir(kare.renk, sinif, 0.45), (PANEL_G, PANEL_Y))
-    derinlik_mm = np.clip(kare.derinlik * 1000.0 / 16.0, 0, 255).astype(np.uint8)  # ~4 m tam ölçek
-    orta = cv2.resize(cv2.applyColorMap(derinlik_mm, cv2.COLORMAP_JET), (PANEL_G, PANEL_Y))
-    goruntu = np.hstack([sol, orta, harita_gorsel])
+def kompozit(kare: Kare, tahmin: np.ndarray, harita_gorsel: np.ndarray, bilgi: str) -> np.ndarray:
+    paneller = [cv2.resize(p, (PANEL_G, PANEL_Y)) for p in (kare.renk, renklendir(tahmin), renklendir(kare.derinlik))]
+    goruntu = np.vstack([np.hstack(paneller[:2]), np.hstack([paneller[2], harita_gorsel])])
+    for yazi, x, y in (("Model derinligi", PANEL_G, PANEL_Y), ("D435i (referans)", 0, 2 * PANEL_Y),
+                       ("Engel haritasi", PANEL_G, 2 * PANEL_Y)):
+        cv2.putText(goruntu, yazi, (x + 8, y - 10), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (255, 255, 255), 2, cv2.LINE_AA)
     cv2.putText(goruntu, bilgi, (8, 22), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (255, 255, 255), 2, cv2.LINE_AA)
     return goruntu
 
 
 def main(argv: list[str] | None = None) -> int:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
-    a = argparse.ArgumentParser(description="Canlı semantik RGB-D haritalama demosu")
+    a = argparse.ArgumentParser(description="Tek kameradan derinlik ve haritalama demosu")
     a.add_argument("--kayit", type=Path, help="kayıtlı sekans klasörü (verilmezse canlı kamera)")
-    a.add_argument("--model", type=Path)
-    a.add_argument("--tidl-artifact", type=Path, default=VARSAYILAN_ARTIFACT_DIZINI)
+    a.add_argument("--model", type=Path, default=MODEL_YOLU)
+    a.add_argument("--tidl-artifact", type=Path, default=ARTIFACT_DIZINI)
+    a.add_argument("--kamera-derinligi", action="store_true",
+                   help="odometri ve haritada model tahmini yerine D435i derinliğini kullan (karşılaştırma için)")
     a.add_argument("--video", type=Path, help="görüntüyü bu MP4 dosyasına yaz (pencere açma)")
     a.add_argument("--cikti", type=Path, help="bittiğinde harita ve yörüngenin yazılacağı klasör")
     a.add_argument("--sure", type=float, default=0, help="saniye; 0 = sınırsız (Ctrl+C)")
@@ -145,10 +148,9 @@ def main(argv: list[str] | None = None) -> int:
     if isinstance(kaynak, CanliKamera):
         kaynak.dur = dur
 
-    model, _ = (ayar.model, False) if ayar.model else varsayilan_model_bul()
-    seg = Segmentasyon(model, tidl_artifact_dizini=ayar.tidl_artifact)
+    model = DerinlikTahmini(ayar.model, ayar.tidl_artifact)
     odo = Odometri(kaynak.ic)
-    harita = SemantikHarita(FuzyonAyar())
+    harita = VokselHarita()
     pozlar, zamanlar = [], []
     yazici, pencere = None, ayar.video is None
     harita_gorsel = np.full((PANEL_Y, PANEL_G, 3), BILINMEYEN, np.uint8)
@@ -158,19 +160,20 @@ def main(argv: list[str] | None = None) -> int:
     for no, kare in enumerate(kaynak.kareler()):
         if dur.is_set() or (ayar.sure > 0 and time.monotonic() - baslangic > ayar.sure):
             break
-        sinif = seg.tahmin(kare.renk)
-        sonuc = odo.isle(kare.renk, kare.derinlik)
+        tahmin = model.tahmin(kare.renk)
+        derinlik = kare.derinlik if ayar.kamera_derinligi else tahmin
+        sonuc = odo.isle(kare.renk, derinlik)
         if sonuc.basarili:
-            harita.isle(kare.derinlik, sinif, kaynak.ic, sonuc.poz)
+            harita.isle(derinlik, kaynak.ic, sonuc.poz)
         pozlar.append(sonuc.poz)
         zamanlar.append(kare.zaman)
         if no % max(1, ayar.harita_her) == 0:
             harita_gorsel = harita_paneli(harita, pozlar)
         simdi = time.perf_counter()
-        bilgi = (f"{1.0 / max(simdi - son, 1e-6):4.1f} FPS | {seg.saglayici.replace('ExecutionProvider', '')} | "
+        bilgi = (f"{1.0 / max(simdi - son, 1e-6):4.1f} FPS | {model.saglayici.replace('ExecutionProvider', '')} | "
                  f"inlier {sonuc.inlier} | {len(harita)} voksel")
         son = simdi
-        goruntu = kompozit(kare, sinif, harita_gorsel, bilgi)
+        goruntu = kompozit(kare, tahmin, harita_gorsel, bilgi)
 
         if ayar.video is not None:
             if yazici is None:
