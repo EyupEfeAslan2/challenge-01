@@ -207,9 +207,10 @@ Bir test kaydında hatanın zamana göre değişimi ("ft4", Gallipoli Fine-Tune'
 
 ## Demo videosu
 
-[YouTube: Gallipoli-Gemstone demo videosu](https://www.youtube.com/watch?v=Y-zogGrW5N4)
+[YouTube: Gallipoli-Gemstone demo videosu](https://www.youtube.com/watch?v=DWm7Y80xoY0)
 
-Panellerde RGB görüntü, kartta çalışan iki modelin (Gallipoli Fine-Tune, videodaki adıyla "ft4", ve orijinal FastDepth)
+Videonun ilk 8 saniyesinde ölçüm sonuçlarımızdan dört görsel (aşağıdaki [Sonuçlar](#sonuçlar) bölümündekiler) yer alır.
+Ardından gelen demo sürüşünün panellerinde RGB görüntü, kartta çalışan iki modelin (Gallipoli Fine-Tune, videodaki adıyla "ft4", ve orijinal FastDepth)
 tahmini, D435i'nin ölçtüğü referans derinlik ve aracın dış çekimi yan yana görülür. Panellerdeki ~58 FPS yalnızca model
 süresidir; uçtan uca işleme yaklaşık 6 FPS'tir. Demo sürüşünün kareleri eğitimde kullanılmadı, ancak kayıt eğitim
 verisiyle aynı binada alındı.
